@@ -23,6 +23,13 @@
 .plan-day .setrow input:not([type=checkbox]){width:100%;min-width:0;font-size:13px;padding:6px}
 .plan-more summary{cursor:pointer;font-weight:650}.plan-more summary:focus-visible{outline:3px solid #86b99e;outline-offset:4px}
 .plan-more[open] summary{margin-bottom:10px}
+.tomorrow.btn{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;width:100%;min-height:50px;margin:12px 0 0;text-align:left;background:var(--green);color:white}
+.tomorrow small{color:inherit;font-size:13px;font-weight:500}.tomorrow:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.day-history{margin:8px 0 0;padding:0;list-style:none;font-size:13px}
+.day-history li{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.week-choice{color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:20px;width:min(400px,92vw)}
+.week-choice::backdrop{background:#182c2670}.week-choice button{width:100%;margin-top:10px}
+@media(max-width:460px){.tomorrow.btn{flex-direction:column;justify-content:center;text-align:center}}
 .plan-export{display:flex;justify-content:flex-end;margin:0 0 14px}
 @media(max-width:460px){.plan-days{gap:4px}.plan-date{font-size:12px;min-height:54px}.plan-date small{font-size:10px}}
 
@@ -352,7 +359,7 @@ function startedDay(w,i){
  return Object.entries(w?.logs||{}).some(([key,v])=>key.startsWith(i+':')&&v&&(v.done||String(v.weight??'')!==''||String(v.reps??'')!==''));
 }
 function rollingStats(date){
- const week=monday(date),rows=recordsBefore(date,7),totals={upper:0,lower:0,core:0,other:0};
+ const week=monday(dayAdd(date,-1)),rows=recordsBefore(date,7),totals={upper:0,lower:0,core:0,other:0};
  const recent={upper:0,lower:0,core:0,other:0},yesterday={upper:0,lower:0,core:0,other:0},last={upper:null,lower:null,core:null};
  for(const r of rows){
   const {groups}=actualDay(r.w,r.i);
@@ -363,7 +370,7 @@ function rollingStats(date){
    if(groups[k]&&own(last,k)&&!last[k])last[k]=r.date;
   }
  }
- return {rows,totals,recent,yesterday,last};
+ return {week,rows,totals,recent,yesterday,last};
 }
 function rollingGym(g,t,i){
  const light=['core','recover','upperLight','fullLight'].includes(t);
@@ -375,24 +382,40 @@ function rollingGym(g,t,i){
 function rollingChoice(g,i,stats,projected,priorProjected){
  const schedule=W().schedule,activities=schedule[i]||[],tomorrow=schedule[i+1]||data.weeks[dayAdd(data.current,7)]?.schedule?.[0]||[];
  const yesterday=i?schedule[i-1]:getPreviousActivities(),sports=activities.some(k=>['basket','golf','swim'].includes(k));
- const upperTired=stats.yesterday.upper>=4||stats.recent.upper>=10||priorProjected?.upper>=4;
- const lowerTired=stats.yesterday.lower>=4||stats.recent.lower>=8||priorProjected?.lower>=4;
+ const actualOnly=!projected;
+ const upperTired=stats.yesterday.upper>=(actualOnly?1:4)||stats.recent.upper>=10||priorProjected?.upper>=4;
+ const lowerTired=stats.yesterday.lower>=(actualOnly?1:4)||stats.recent.lower>=8||priorProjected?.lower>=4;
  const legSport=yesterday?.includes('basket')||tomorrow.includes('basket')||tomorrow.includes('golf');
  let t=g.t,reason='';
+ projected=projected||{upper:0,lower:0};
  if(data.profile.pain==='flare')return {gym:g,reason:'当前状态优先恢复。'};
  if(sports){t='core';reason='当天已有其他运动，保留轻量核心，不叠加重力量。';}
  else if(upperTired&&(lowerTired||legSport)){t='core';reason='近期力量训练或相邻运动日使恢复空间不足，安排轻量核心。';}
- else if(upperTired){t='lower';reason='近期实际或预计上肢训练量较高，改练下肢，给上肢恢复时间。';}
- else if(lowerTired||legSport){t='upper';reason='近期下肢训练量较高或临近篮球/高尔夫，优先上肢。';}
+ else if(upperTired){t='lower';reason=actualOnly?'上肢仍在恢复，安排下肢力量。':'近期实际或预计上肢训练量较高，改练下肢。';}
+ else if(lowerTired||legSport){t='upper';reason=legSport?'临近篮球或高尔夫，优先上肢。':'下肢仍在恢复，优先上肢。';}
  else if(stats.totals.upper+stats.totals.lower>0||projected.upper+projected.lower>0){
   const u=(stats.totals.upper+projected.upper)/12,l=(stats.totals.lower+projected.lower)/9;
-  if(Math.abs(u-l)>=.25){t=u<l?'upper':'lower';reason='按本周实际完成组数及暂定后续安排，优先相对不足的肌群。';}
-  else if(t==='core'||t==='upperLight'||t==='fullLight'){reason='本周上下肢训练量相对均衡，保留原轻量安排。';}
-  else {reason='本周上下肢训练量相对均衡，保留原力量安排。';}
- }else reason='暂无足够实际力量记录，暂沿用周计划；打卡后自动调整。';
+  if(Math.abs(u-l)>=.25){t=u<l?'upper':'lower';reason=actualOnly?'按已完成组数，优先训练相对不足的'+(t==='upper'?'上肢。':'下肢。'):'按实际完成组数及暂定安排，优先相对不足的肌群。';}
+  else if(t==='core'||t==='upperLight'||t==='fullLight'){reason='上下肢训练量相对均衡，保留原轻量安排。';}
+  else {reason='上下肢训练量相对均衡，保留原力量安排。';}
+ }else reason='暂无足够实际力量记录，暂沿用周计划。补充打卡后会自动调整。';
  if(t==='lower'&&legSport)t='upper';
  let next=t===g.t?g:rollingGym(g,t,i);
- if(t==='core'&&stats.yesterday.core>=4)next={...next,ex:next.ex.filter(x=>muscleBucket(x.id)!=='core'&&muscleBucket(x.id)!=='lower')};
+ if(actualOnly){
+  const recovery=['upper','lower'].filter(k=>k==='upper'?upperTired:lowerTired).map(k=>{
+   const name=k==='upper'?'上肢':'下肢';
+   return stats.yesterday[k]?'前一天'+name+'完成 '+stats.yesterday[k]+' 组':'近两天'+name+'完成 '+stats.recent[k]+' 组';
+  });
+  if(recovery.length)reason=recovery.join('，')+'。'+reason;
+ }
+ const skipCore=stats.yesterday.core>=4,skipLower=t==='core'&&(lowerTired||legSport);
+ if(skipCore||skipLower){
+  next={...next,ex:next.ex.filter(x=>!(skipCore&&muscleBucket(x.id)==='core'||skipLower&&muscleBucket(x.id)==='lower'))};
+  if(skipCore){
+   if(t==='core')next.name='轻量活动与恢复';
+   reason+=' 前一天核心已完成至少 4 组，省去核心动作。';
+  }
+ }
  return {gym:next,reason};
 }
 function preserveLoggedExercises(g,w,i){
@@ -413,13 +436,16 @@ function rollingPlan(p){
  const ds=p.days.map(d=>{
   const date=dayAdd(data.current,d.i),manual=savedEdit(d.i),snapshot=w.dailyPlans?.[d.i],started=startedDay(w,d.i);
   if(date<today||started){
-   let g=manual?d.gym:snapshot&&Array.isArray(snapshot.ex)?snapshot:d.gym;
-   return {...d,gym:preserveLoggedExercises(g,w,d.i),dailyReason:'已开始或历史日期：保留训练清单和实际记录，不自动重新分配。'};
+   let g=snapshot&&Array.isArray(snapshot.ex)&&(!manual||snapshot.t==='recover')?snapshot:d.gym;
+   return {...d,gym:preserveLoggedExercises(g,w,d.i),dailyReason:'保留已有清单和打卡，不重新分配。'};
   }
   if(!d.gym)return {...d,dailyReason:'保留已设置的休息或其他运动日，不自动增加健身房日。'};
-  let g=d.gym,reason='手动编辑已保留；安全限制优先。';
+  let g=d.gym,reason='沿用手动编辑的动作和训练量。';
   if(!manual){
-   const stats=rollingStats(date),result=rollingChoice(g,d.i,stats,projected,prior[d.i-1]);
+   const stats=rollingStats(date);
+   const result=w.actualPlans?.[d.i]
+    ?rollingChoice(g,d.i,stats)
+    :rollingChoice(g,d.i,stats,projected,prior[d.i-1]);
    g=result.gym;reason=result.reason;
   }
   if(date>=today){
@@ -436,25 +462,125 @@ function rollingPlan(p){
 }
 function rememberDailyPlan(i){
  const w=W();
- if(w.dailyPlans?.[i]||startedDay(w,i))return;
+ if(startedDay(w,i))return;
  const g=getPlan().days[i]?.gym;
  if(g)(w.dailyPlans||(w.dailyPlans={}))[i]={...g,ex:g.ex.filter(x=>x.id!=='postbike').map(x=>({...x}))};
 }
+function tomorrowButton(date){
+ const next=dayAdd(date,1),i=new Date(date+'T12:00:00').getDay();
+ return `<button type="button" class="btn tomorrow" data-action="generatetomorrow">
+  <span>根据实际打卡生成明日计划</span><small>${next<currentDate()?'仅查看历史 · ':''}${days[i]} · ${fmt(next)} →</small>
+ </button>`;
+}
+function canAddGym(date,w,i){
+ const a=w?.schedule[i]||['rest'],r=recentRisk(date);
+ return date>=currentDate()&&a.length===1&&a[0]==='rest'&&!startedDay(w,i)
+  &&!r.red&&!r.pain&&!r.high&&data.profile.pain!=='flare';
+}
+function showDailyPlan(date,message){
+ data.current=monday(date);
+ selectedPlanDate=date;
+ switchTab('plan');
+ $('#plan-day-title').focus({preventScroll:true});
+ window.scrollTo(0,0);
+ toast(message);
+}
+function generateTomorrow(choice){
+ const source=selectedPlanDate,next=dayAdd(source,1),week=monday(next);
+ const i=new Date(source+'T12:00:00').getDay();
+ let target=data.weeks[week];
+ if(next<currentDate()){
+  if(!target)return toast('次日没有历史记录，未新建日程。');
+  return showDailyPlan(next,'已打开历史日期，未改动记录。');
+ }
+ // Inspect the destination before ensure() or render() creates a blank week.
+ if(i===0&&(!target||!hasWorkoutData(target))){
+  const schedule=W().schedule,canCopy=schedule.some(a=>a.some(k=>k!=='rest'));
+  const canTrain=canAddGym(next,target,0);
+  if(choice==='copy'&&canCopy){
+   target=ensure(week);
+   target.schedule=schedule.map(a=>[...a]);
+  }else if(choice==='gym'&&canTrain){
+   target=ensure(week);
+   target.schedule[0]=['gym'];
+  }else if(choice==='rest'){
+   target=ensure(week);
+  }else{
+   const dialog=$('#next-week-choice');
+   dialog.innerHTML=`<h3 id="week-choice-title">安排下周一 · ${fmt(next)}</h3>
+    <p class="note">下周还没有运动安排。沿用日程只复制运动日期，打卡和手动动作留在原周。</p>
+    ${canCopy?'<button class="btn" data-action="generatetomorrow" data-week-choice="copy">沿用本周运动日程</button>':''}
+    ${canTrain?'<button class="btn alt" data-action="generatetomorrow" data-week-choice="gym">只安排周一健身</button>':''}
+    <button class="btn alt" data-action="generatetomorrow" data-week-choice="rest">周一休息</button>
+    <form method="dialog"><button class="btn alt">取消</button></form>`;
+   dialog.showModal();
+   return;
+  }
+  target.generated=null;
+ }
+ if(startedDay(target,i))return showDailyPlan(next,'当天已开始，保留原计划和打卡。');
+ // Sync intent, not predictions. Recompute until first input freezes dailyPlans.
+ (target.actualPlans||(target.actualPlans={}))[i]=true;
+ save();
+ showDailyPlan(next,'已按实际打卡更新 '+fmt(next)+' 的安排。');
+}
+function addDailyGym(){
+ const date=selectedPlanDate,i=days.findIndex((_,j)=>dayAdd(data.current,j)===date),w=W();
+ if(!w.actualPlans?.[i]||!canAddGym(date,w,i))return;
+ w.schedule[i]=['gym'];
+ w.generated=null;
+ save();
+ showDailyPlan(date,'已将当天改为健身日。');
+}
 function dailyCoachHTML(day,date){
- const stats=rollingStats(date),w=W(),y=stats.rows.find(r=>r.date===dayAdd(date,-1));
- const actual=y?actualDay(y.w,y.i):null;
- const actualText=actual&&Object.keys(actual.all).length?Object.entries(actual.all).map(([id,n])=>E[id][0]+' '+n+'组').join('、'):'无已完成动作打卡（不代表没有运动）';
- const next=dayAdd(date,1),today=currentDate();
- let current=actualDay(w,day.i);
- return '<div class="coachbox"><h3>每日动态训练教练</h3><p>'+esc(day.dailyReason||'根据历史实际记录调整。')+'</p><p class="note">前一天 '+esc(dayAdd(date,-1))+'：'+esc(actualText)+'</p><div class="recgrid">'+[['上肢',stats.totals.upper],['下肢',stats.totals.lower],['核心',stats.totals.core]].map(([k,v])=>'<div><small>本周此前'+k+'</small><strong>'+v+'组</strong></div>').join('')+'</div><p class="note">当天已完成 '+Object.values(current.all).reduce((a,b)=>a+b,0)+' 组。只统计勾选完成的实际组数；未来计划为暂定，手动编辑优先，疼痛安全限制优先。</p><div class="row"><button class="btn alt small" data-action="refreshdaily">刷新后续计划</button><button class="btn alt small" data-next-date="'+next+'">查看次日 · '+fmt(next)+'</button></div>'+(date>today?'<p class="note">未来训练预测：前面未完成的计划不计入实际组数，之后会随打卡重新计算。</p>':'')+'</div>';
+ const stats=rollingStats(date),w=W(),prev=dayAdd(date,-1);
+ const period=stats.week===monday(date)?'本周此前':'上周';
+ const actual=w.actualPlans?.[day.i],locked=startedDay(w,day.i)||date<currentDate();
+ const y=stats.rows.find(r=>r.date===prev);
+ const feedback=['fatigue','pain'].map(k=>{
+  const value=y?.a.f[k];
+  return feedbackOptions[k].find(([v])=>v&&v===value)?.[1]||((k==='pain'?'疼痛':'疲劳')+'未填写');
+ }).join(' · ');
+ const history=stats.rows.filter(r=>r.date>=stats.week||r.date>=dayAdd(date,-2)).map(r=>{
+  const items=Object.entries(actualDay(r.w,r.i).all).map(([id,n])=>E[id][0]+' '+n+'组');
+  return items.length?`<li><b>${fmt(r.date)} ${days[r.i]}</b><span>${esc(items.join('、'))}</span></li>`:'';
+ }).join('');
+ const groups=[['upper','上肢'],['lower','下肢'],['core','核心']];
+ const counts=groups.map(([k,name])=>{
+  const gap=stats.last[k]&&Math.round((Date.parse(date)-Date.parse(stats.last[k]))/86400000);
+  return `<div><small>${name}</small><strong>${stats.totals[k]}组</strong><small>${gap?'上次 '+gap+' 天前':'近7天未打卡'}</small></div>`;
+ }).join('');
+ return `<section class="coachbox" aria-label="当日计划依据">
+  <h3>${locked?'保留训练记录':actual?'已按实际打卡生成':'每日计划'} · ${fmt(date)}</h3>
+  <p${day.caution?' class="notice"':''}>${esc(day.dailyReason)}</p>
+  <p class="note">前一天 ${fmt(prev)} · ${esc(feedback)}${y?.w.notes?.[y.i]?' · '+esc(y.w.notes[y.i]):''}</p>
+  ${actual&&!locked&&canAddGym(date,w,day.i)?'<button type="button" class="btn alt" data-action="adddailygym">将本日改为健身日并生成动作</button>':''}
+  <p class="note">${period}已完成组数 · 只计勾选的组</p>
+  <div class="recgrid">${counts}</div>
+  ${history?`<details${actual?' open':''}><summary>已打卡动作（含近两天）</summary><ul class="day-history">${history}</ul></details>`
+    :'<p class="note">这段时间没有已完成的动作打卡。</p>'}
+  ${!actual&&!locked&&day.gym&&!day.gym.edited?'<p class="note">周计划预览会参考暂定日程。用前一天的生成按钮可只按实际训练量调整。</p>':''}
+ </section>`;
 }
 
 function autoPlan(){return W().generated||gen()}
-function getPlan(){let p=autoPlan(),paused=data.profile.pain==='flare',has=false;let ds=p.days.map(d=>{let e=savedEdit(d.i);if(!d.gym||!e)return d;has=true;if(paused)return d;return {...d,gym:{...d.gym,t:e.focus,name:FOCUS[e.focus][0],time:'自定义训练',ex:e.ex,edited:true}}});return addPostBike(adaptPlan(rollingPlan({...p,days:ds,warn:[...p.warn,...(has?[paused?'腰部症状加重：暂时使用自动恢复方案，手动编辑和记录仍保留。':'手动调整已保留；自定义训练通常不会自动减量，请留意疲劳；疼痛安全限制优先。']:[])]})))}
-function addPostBike(p){return {...p,days:p.days.map(d=>{let g=d.gym;if(!g||!g.ex.length||g.time==='暂停')return d;let cautious=g.t==='recover'||data.profile.pain==='flare';let ex=g.ex.filter(e=>e.id!=='postbike'&&(e.id!=='bike'||Object.keys(W().logs||{}).some(k=>k.startsWith(d.i+':bike:')&&W().logs[k].done)));return {...d,gym:{...g,time:g.time+(cautious?' + 可选轻松单车':' + 单车30分钟'),ex:[...ex,{id:'postbike',sets:1,reps:cautious?'视恢复情况缩短或跳过':'30分钟 / 约300 kcal'}]}}})}}
+function getPlan(){
+ const p=autoPlan(),w=W();
+ // Refresh the baseline for requested days if the saved framework predates a profile change.
+ const fresh=w.generated&&w.actualPlans?gen():p;
+ const days=p.days.map(original=>{
+  const i=original.i;
+  const d=w.actualPlans?.[i]&&!startedDay(w,i)&&dayAdd(data.current,i)>=currentDate()?fresh.days[i]:original;
+  const e=savedEdit(i);
+  if(!d.gym||!e)return d;
+  return {...d,gym:{...d.gym,t:e.focus,name:FOCUS[e.focus][0],time:'自定义训练',ex:e.ex,edited:true}};
+ });
+ return addPostBike(adaptPlan(rollingPlan({...p,days,warn:fresh.warn})));
+}
+function addPostBike(p){return {...p,days:p.days.map(d=>{let g=d.gym;if(!g||!g.ex.length||g.time==='暂停')return d;let cautious=['recover','reduce','core'].includes(g.t)||data.profile.pain==='flare';let ex=g.ex.filter(e=>e.id!=='postbike'&&(e.id!=='bike'||Object.keys(W().logs||{}).some(k=>k.startsWith(d.i+':bike:')&&W().logs[k].done)));return {...d,gym:{...g,time:g.time.replace(/( \+ (可选轻松单车|单车30分钟))+$/,'')+(cautious?' + 可选轻松单车':' + 单车30分钟'),ex:[...ex,{id:'postbike',sets:1,reps:cautious?'视恢复情况缩短或跳过':'30分钟 / 约300 kcal'}]}}})}}
 function regenerate(){W().generated=gen();save();switchTab('plan');toast('已更新自动推荐；手动编辑和训练记录均保留。')}
 function startEdit(i){let e=savedEdit(i);if(e)return e;let g=getPlan().days[i]?.gym;if(!g)return null;return {focus:own(FOCUS,g.t)?g.t:'custom',ex:g.ex.filter(x=>x.id!=='postbike').map(x=>({...x}))}}
-function commitEdit(i,e,refresh=true){if(!e)return;edits()[i]=e;save();if(refresh)renderPlan()}
+function commitEdit(i,e,refresh=true){if(!e)return;edits()[i]=e;if(W().dailyPlans?.[i]?.t==='recover')delete W().dailyPlans[i];save();if(refresh)renderPlan()}
 function changeFocus(i,focus){let e=startEdit(i);if(!e||!own(FOCUS,focus))return;let ids=FOCUS[focus][1];if(focus==='custom'){commitEdit(i,{...e,focus});return}if(!confirm('使用该部位的推荐动作替换当天清单？已有训练记录会保留。'))return;if(data.profile.equipment==='cable')ids=[...new Set(ids.map(x=>x==='legpress'?'squat':x==='curl'?'bridge':x==='bike'?'walk':x))];commitEdit(i,{focus,ex:ids.map(id=>exerciseDefault(id,focus))})}
 function editOptions(ex,selected='',filters={}){
  const used=new Set(ex.map(x=>x.id));
@@ -498,7 +624,11 @@ function updateExercisePicker(input){
 }
 function editorHTML(d){if(!d.gym)return '';let i=d.i,e=startEdit(i),opened=openEditors.has(editKey(i));if(!e)return '';let button='<div class="row" style="margin-top:8px"><button class="btn alt small" data-edit="toggle" data-i="'+i+'" aria-expanded="'+opened+'">'+(opened?'收起编辑':'编辑训练部位 / 动作')+'</button>'+(savedEdit(i)?'<span class="editlabel">已自定义</span>':'')+'</div>';if(!opened)return button;return button+'<div class="editor"><h3>编辑 '+days[i]+' 的健身计划</h3><p class="note">编辑即时保存。可换部位、增删替换动作、调整组数与次数。已打卡记录不会删除。</p>'+(data.profile.pain==='flare'?'<div class="notice">症状加重期间显示自动恢复方案；编辑保留，状态恢复后应用。</div>':'')+'<div class="row focusrow"><select aria-label="训练部位" id="focus'+i+'">'+Object.entries(FOCUS).map(([k,v])=>'<option value="'+k+'" '+(e.focus===k?'selected':'')+'>'+esc(v[0])+'</option>').join('')+'</select><button class="btn alt small" data-edit="focus" data-i="'+i+'">应用部位</button></div>'+e.ex.map((x,j)=>'<div class="editrow"><div class="field"><label>动作 '+(j+1)+'</label><select aria-label="替换动作 '+(j+1)+'" data-editfield="swap" data-i="'+i+'" data-j="'+j+'">'+editOptions(e.ex,x.id)+'</select></div><div class="row"><div class="field"><label>组数</label><select aria-label="组数" data-editfield="sets" data-i="'+i+'" data-j="'+j+'">'+[1,2,3,4,5,6].map(n=>'<option '+(n===x.sets?'selected':'')+'>'+n+'</option>').join('')+'</select></div><div class="field"><label>目标次数 / 时间</label><input aria-label="目标次数或时间" type="text" maxlength="40" value="'+esc(x.reps)+'" data-editfield="reps" data-i="'+i+'" data-j="'+j+'"></div></div><div class="edit-actions"><button class="btn alt small" data-edit="up" data-i="'+i+'" data-j="'+j+'" '+(j===0?'disabled':'')+'>↑ 上移</button><button class="btn alt small" data-edit="down" data-i="'+i+'" data-j="'+j+'" '+(j===e.ex.length-1?'disabled':'')+'>↓ 下移</button><button class="btn alt small danger" data-edit="remove" data-i="'+i+'" data-j="'+j+'">移除</button></div></div>').join('')+addExercisePicker(i,e.ex)+'<div class="edit-actions"><button class="btn alt small" data-edit="restore" data-i="'+i+'">恢复当天自动推荐</button><button class="btn small" data-edit="toggle" data-i="'+i+'">完成编辑</button></div></div>'}
 function handleEdit(b){let i=+b.dataset.i,j=+b.dataset.j,a=b.dataset.edit,k=editKey(i);if(!W().schedule[i]?.includes('gym'))return;if(a==='toggle'){if(openEditors.has(k))openEditors.delete(k);else openEditors.add(k);renderPlan();return}if(a==='restore'){if(confirm('恢复当天自动推荐？训练记录不会删除。')){delete edits()[i];save();renderPlan();toast('已恢复自动推荐')}return}if(a==='focus')return changeFocus(i,$('#focus'+i).value);let e=startEdit(i);if(!e)return;if(a==='add'){let id=$('#add'+i).value;if(!own(E,id)||e.ex.some(x=>x.id===id)){toast('请选择尚未添加的动作');return}e.ex.push(exerciseDefault(id,e.focus))}else if(a==='remove'){if(!e.ex[j])return;e.ex.splice(j,1)}else if(a==='up'||a==='down'){let to=j+(a==='up'?-1:1);if(!e.ex[j]||!e.ex[to])return;[e.ex[j],e.ex[to]]=[e.ex[to],e.ex[j]]}else return;commitEdit(i,e)}
-function editField(x){let i=+x.dataset.i,j=+x.dataset.j,e=startEdit(i);if(!e?.ex[j])return;let f=x.dataset.editfield;if(f==='swap'){let id=x.value;if(!own(E,id)||e.ex.some((v,k)=>k!==j&&v.id===id))return;e.ex[j]=exerciseDefault(id,e.focus)}else if(f==='sets'){let n=+x.value;if(!Number.isInteger(n)||n<1||n>6)return;e.ex[j].sets=n}else if(f==='reps'){e.ex[j].reps=x.value.slice(0,40);commitEdit(i,e,false);let dose=document.querySelector('[data-dose="'+i+':'+e.ex[j].id+'"]');if(dose&&data.profile.pain!=='flare')dose.textContent=e.ex[j].sets+'组 × '+e.ex[j].reps+' · '+E[e.ex[j].id][3];return}else return;commitEdit(i,e)}
+function editField(x){let i=+x.dataset.i,j=+x.dataset.j,e=startEdit(i);if(!e?.ex[j])return;let f=x.dataset.editfield;if(f==='swap'){let id=x.value;if(!own(E,id)||e.ex.some((v,k)=>k!==j&&v.id===id))return;e.ex[j]=exerciseDefault(id,e.focus)}else if(f==='sets'){let n=+x.value;if(!Number.isInteger(n)||n<1||n>6)return;e.ex[j].sets=n}else if(f==='reps'){e.ex[j].reps=x.value.slice(0,40);commitEdit(i,e,false);let dose=document.querySelector('[data-dose="'+i+':'+e.ex[j].id+'"]');if(dose&&data.profile.pain!=='flare'){
+ dose.textContent=e.ex[j].sets+'组 × '+e.ex[j].reps+' · '+E[e.ex[j].id][3];
+ const advice=dose.parentElement?.querySelector('[data-weight-rec]');
+ if(advice)advice.outerHTML=recommendationHTML({i},e.ex[j]);
+}return}else return;commitEdit(i,e)}
 
 const weighted=new Set(exerciseEntries.filter(([id])=>['total','perHand','single'].includes(exerciseInfo[id].load)).map(([id])=>id));
 const feedbackOptions={effort:[['','未填写'],['easy','轻松，还能做3次以上'],['ok','适中，还能做2次左右'],['hard','略吃力，还能做1次左右'],['limit','接近力竭 / 动作变形']],pain:[['','未填写'],['none','无不适或没有加重'],['mild','轻微不适，未加重'],['worse','疼痛明显加重 / 诱发疼痛'],['red','新发腿无力 / 会阴麻木 / 大小便异常']],fatigue:[['','未填写'],['low','恢复良好'],['medium','有些疲劳'],['high','明显疲劳 / 影响活动']]};
@@ -508,25 +638,130 @@ function textSignals(note){let t=String(note||'').toLowerCase().replace(/没有�
 function assess(w,i){let f=dailyFeedback(w,i),t=textSignals(w?.notes?.[i]);let red=f.pain==='red'||t.red;let pain=f.pain==='worse'||(t.pain&&!['none','mild'].includes(f.pain));let ambiguous=t.pain&&f.pain==='none';return {red,pain,ambiguous,high:f.fatigue==='high'||t.high,medium:f.fatigue==='medium',hard:t.hard,known:!!(f.pain||f.fatigue||String(w?.notes?.[i]||'').trim()),f}}
 function recordsBefore(date,daysBack=3650){let out=[];Object.keys(data.weeks).sort().forEach(k=>{let w=data.weeks[k];for(let i=0;i<7;i++){let d=dayAdd(k,i);if(d>=date||d<dayAdd(date,-daysBack))continue;let a=assess(w,i),logs=Object.entries(w.logs||{}).filter(([key,v])=>key.startsWith(i+':')&&v?.done);if(a.known||logs.length)out.push({date:d,w,i,a,logs})}});return out.sort((a,b)=>b.date.localeCompare(a.date))}
 function recentRisk(date){let recent=recordsBefore(date,7),y=recent.find(x=>x.date===dayAdd(date,-1)),last=recent[0],painDays=recent.filter(x=>x.a.pain||x.a.ambiguous).length,highDays=recent.filter(x=>x.a.high).length;return {y,last,red:!!recent.find(x=>x.a.red),pain:!!(last?.a.pain||last?.a.ambiguous),high:!!y?.a.high,medium:!!y?.a.medium,painDays,highDays}}
-function targetReps(v){let m=String(v).match(/^\s*(\d+)(?:\s*[-–—~至]\s*(\d+))?\s*(?:次)?\s*(?:\/侧)?\s*$/);return m?{min:+m[1],max:+(m[2]||m[1])}:null}
+function targetReps(v){
+ const m=String(v).match(/^\s*(\d+)(?:\s*[-–—~至]\s*(\d+))?\s*次?\s*(\/侧)?\s*$/);
+ if(!m)return null;
+ const min=+m[1],max=+(m[2]||m[1]);
+ return min>0&&max>=min?{min,max,unit:m[3]?'次/侧':'次'}:null;
+}
 function numeric(v){return v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(+v)?+v:null}
-function historyFor(id,date){for(let r of recordsBefore(date)){let ls=r.logs.filter(([key,v])=>key.split(':')[1]===id&&numeric(v.weight)!==null&&numeric(v.weight)>=0).map(([key,v])=>({...v,j:+key.split(':')[2]})).sort((a,b)=>a.j-b.j);if(ls.length)return {...r,sets:ls,effort:exerciseFeedback(r.w,r.i,id)}}return null}
-function weightRec(i,e){let date=dayAdd(data.current,i),risk=recentRisk(date),h=historyFor(e.id,date),target=targetReps(e.reps);if(!weighted.has(e.id))return {weights:[],reason:'自重 / 活动度动作：优先动作质量，不自动加负重。'};if(data.profile.pain==='flare'||risk.red||risk.pain)return {weights:[],reason:'近期疼痛信号：暂停自动负重推荐，先确认状态，必要时就医评估。'};if(!h)return {weights:[],reason:'暂无已完成且记录实际重量的历史。先用轻重量试做，保留2–3次余力。'};if(h.a.pain||h.a.ambiguous||h.a.red)return {weights:[],reason:'上次训练存在疼痛信号，不自动推荐重量；确认无不适后再从轻重量开始。',date:h.date};
-let actual=h.sets,complete=actual.length>=e.sets&&Array.from({length:e.sets},(_,j)=>actual.find(x=>x.j===j)).every(x=>x&&numeric(x.reps)!==null),hit=target&&complete&&actual.every(x=>numeric(x.reps)>=target.max),miss=target&&actual.some(x=>numeric(x.reps)!==null&&numeric(x.reps)<target.min),limit=h.effort==='limit',hard=h.effort==='hard'||h.a.hard,canUp=hit&&h.effort==='easy'&&h.a.f.pain==='none'&&!h.a.high&&!h.a.medium&&!hard&&!risk.high&&!risk.medium&&!risk.highDays&&dayAdd(h.date,28)>=date;
-let action=limit||miss||risk.high||h.a.high?'down':canUp?'up':'hold';
-let weights=Array.from({length:e.sets},(_,j)=>{let a=actual.find(x=>x.j===j),base=a?+a.weight:Math.min(...actual.map(x=>+x.weight));if(base===0)return 0;if(action==='down')return Math.floor(base*.90*10)/10;if(action==='up'&&a){let step=base<30?Math.min(2.5,base*.05):Math.min(10,base*.05);return Math.round((base+step)*10)/10}return base});
-let reason=action==='up'?'上次各组达到目标上限，明确有3次以上余力且无疼痛：建议最多小幅增加约5%。若器械最小档超过建议幅度，继续原重量。':action==='down'?'上次未达最低次数、接近力竭或近期明显疲劳：建议约减量10%，必要时少做组数。':hard?'上次偏吃力：保持重量，不进阶。':'维持上次重量；只有全部达标、余力充足且无疼痛时才建议增加。资料不足也不加重。';
-if(!complete)reason+=' 上次组数或实际次数不完整，未匹配组使用上次较轻重量作为参考。';return {weights,reason,date:h.date,action}}
-function recommendationHTML(d,e){if(!weighted.has(e.id))return '';let rec=weightRec(d.i,e),ready=rec.weights.length>0,eff=exerciseFeedback(W(),d.i,e.id);return '<div class="coachbox"><h3>下一次 / 本次参考重量</h3>'+(rec.date?'<div class="note">依据 '+esc(rec.date)+' 实际记录 · '+(rec.action==='up'?'小幅进阶':rec.action==='down'?'减量':'保守参考')+'</div>':'')+(ready?'<div class="recgrid">'+rec.weights.map((w,j)=>'<div><small>第'+(j+1)+'组</small><strong>'+w+' lb</strong></div>').join('')+'</div>':'')+'<p class="note">'+esc(rec.reason)+'</p>'+(ready?'<button class="btn alt small" data-action="useweights" data-i="'+d.i+'" data-ex="'+e.id+'">填入未完成组（可修改）</button>':'')+'<div class="field" style="margin-top:8px"><label>本动作实际完成感受（最后一组）</label><select data-effort="'+d.i+':'+e.id+'" aria-label="动作完成感受">'+feedbackOptions.effort.map(([k,v])=>'<option value="'+k+'" '+(eff===k?'selected':'')+'>'+v+'</option>').join('')+'</select></div></div>'}
+function historyFor(id,date){
+ for(const r of recordsBefore(date)){
+  const prefix=r.i+':'+id+':';
+  const sets=r.logs.filter(([key])=>key.startsWith(prefix)&&/^[0-5]$/.test(key.slice(prefix.length)))
+   .map(([key,v])=>({...v,j:+key.slice(prefix.length)})).sort((a,b)=>a.j-b.j);
+  if(!sets.length)continue;
+  const planned=[r.w.edits?.[r.i],r.w.dailyPlans?.[r.i],r.w.generated?.days?.[r.i]?.gym]
+   .map(g=>Array.isArray(g?.ex)&&g.ex.find(x=>x?.id===id)).find(Boolean);
+  const dose=planned?.reps??E[id][7];
+  return {...r,sets,planned,dose,effort:exerciseFeedback(r.w,r.i,id)};
+ }
+ return null;
+}
+function weightRec(i,e,h=historyFor(e.id,dayAdd(data.current,i))){
+ const date=dayAdd(data.current,i),risk=recentRisk(date);
+ const skip=reason=>({weights:[],date:h?.date,reason});
+ if(!weighted.has(e.id))return skip('此动作不自动调整负重。');
+ if(data.profile.pain==='flare'||risk.red||risk.pain)return skip('近期有疼痛信号，暂停负重建议。请先确认状态，必要时就医评估。');
+ if(!h)return skip('还没有完成此动作的记录。先用轻重量试做，保留 2–3 次余力。');
+ if(h.a.pain||h.a.ambiguous||h.a.red)return skip('上次训练有疼痛信号，暂停负重建议。');
+ const target=targetReps(e.reps),previous=targetReps(h.dose);
+ const comparable=target&&previous?.unit===target.unit;
+ const actual=h.sets.map(x=>{
+  const m=String(x.reps).trim().match(/^(\d+)\s*次?\s*(\/侧)?$/);
+  const reps=comparable&&m&&(!m[2]||target.unit==='次/侧')?+m[1]:null;
+  const weight=numeric(x.weight);
+  return {j:x.j,reps,weight:weight>=0?weight:null};
+ });
+ const known=actual.filter(x=>x.weight!==null);
+ if(!known.length)return skip('上次完成此动作时未记录有效重量。请先用轻重量试做。');
+ const complete=actual.length>=Math.max(e.sets,h.planned?.sets||0)&&
+  actual.every((x,j)=>x.j===j&&x.weight!==null&&x.reps!==null);
+ const hit=complete&&actual.every(x=>x.reps>=Math.max(target.max,previous.max));
+ const miss=actual.some(x=>x.reps!==null&&x.reps<target.min);
+ const hard=h.effort==='hard'||h.a.hard;
+ const cautious=hard||h.a.medium||risk.medium||risk.highDays||risk.painDays||
+  risk.y?.a.f.pain==='mild'||dayAdd(h.date,1)===date;
+ const canUp=hit&&h.effort==='easy'&&h.a.f.pain==='none'&&!cautious&&dayAdd(h.date,28)>=date;
+ const action=h.effort==='limit'||miss||risk.high||h.a.high?'down':canUp?'up':'hold';
+ const lightest=Math.min(...known.map(x=>x.weight)),weights=[],reps=[];
+ for(let j=0;j<e.sets;j++){
+  const prior=known.find(x=>x.j===j),base=prior?.weight??lightest;
+  weights.push(action==='down'?Math.floor(base*.9*10)/10:
+   action==='up'?Math.round((base+Math.min(10,base*.05))*10)/10:base);
+  if(target)reps.push(action!=='hold'||cautious?target.min:
+   Math.max(target.min,Math.min(target.max,prior?.reps??target.min)));
+ }
+ let reason=action==='up'?'上次各组达到目标上限，余力充足且无疼痛。可加约 5%，器械最小档超过建议时沿用原重量。':
+  action==='down'?'上次未达最低次数、接近力竭或有明显疲劳，参考重量下调约 10%。':
+  cautious?'近期训练或反馈提示需留出恢复时间，暂不加重。':'沿用上次重量。仅在全部达标、余力充足且无疼痛时建议加重。';
+ if(!comparable)reason+=' 次数或时间单位无法比较，沿用本次目标。';
+ else if(!complete)reason+=' 上次记录不完整。';
+ if(weights.some((_,j)=>!known.some(x=>x.j===j)))reason+=' 缺少重量的组以上次最轻的一组为准。';
+ if(target)reason+=action!=='hold'||cautious?' 次数取目标下限。':' 在本次目标范围内参考上次次数，缺少记录时取下限。';
+ return {weights,reps,reason,date:h.date,action};
+}
+function recommendationHTML(d,e){
+ const h=historyFor(e.id,dayAdd(data.current,d.i)),load=exerciseInfo[e.id].load;
+ const label=weightLabels[load]||'重量 lb';
+ const previousUnit=h?(targetReps(h.dose)?.unit||String(h.dose).match(/(?:次|秒|分钟)(?:\/侧)?/)?.[0]||''):'';
+ const actual=h?.sets.map(x=>{
+  const weight=numeric(x.weight),reps=String(x.reps??'').trim();
+  const parts=[];
+  if(weight!==null&&weight>=0&&load!=='none')parts.push(weight+' lb');
+  if(reps)parts.push(reps+(numeric(reps)!==null?previousUnit:''));
+  return '第'+(x.j+1)+'组 '+(parts.join(' × ')||'已完成');
+ }).join('、');
+ const history=h?'<p class="note" style="overflow-wrap:anywhere">上次完成 · '+esc(h.date)+' · '+esc(actual)+'</p>':'';
+ if(!weighted.has(e.id))return history+(h&&load==='assist'?'<p class="note">这里记录的是辅助重量，不自动调整。</p>':'');
+ const rec=weightRec(d.i,e,h),unit=targetReps(e.reps)?.unit,eff=exerciseFeedback(W(),d.i,e.id);
+ const grid=rec.weights.map((w,j)=>'<div><small>第'+(j+1)+'组</small><strong>'+w+' lb'+(unit?' × '+rec.reps[j]+unit:'')+'</strong></div>').join('');
+ return '<div class="coachbox" data-weight-rec><h3>逐组参考 · '+label+'</h3>'+history+
+  (grid?'<div class="recgrid" style="grid-template-columns:repeat(auto-fit,minmax(126px,1fr))">'+grid+'</div>':'')+
+  '<p class="note">'+esc(rec.reason)+'</p>'+
+  (grid?'<button class="btn alt small" data-action="useweights" data-i="'+d.i+'" data-ex="'+e.id+'">填入未完成组的空白重量</button>':'')+
+  '<div class="field" style="margin-top:8px"><label>本动作实际完成感受（最后一组）</label><select data-effort="'+d.i+':'+e.id+'" aria-label="动作完成感受">'+feedbackOptions.effort.map(([k,v])=>'<option value="'+k+'" '+(eff===k?'selected':'')+'>'+v+'</option>').join('')+'</select></div></div>';
+}
 function feedbackHTML(i){let f=dailyFeedback(W(),i),a=assess(W(),i);let note=a.red?'反馈含危险症状提示：停止训练，及时就医；如会阴麻木、大小便异常或进行性无力，立即急诊。':a.pain||a.ambiguous?'识别到可能的疼痛信号，请确认是否加重；先不自动加重负荷。':a.high?'识别到明显疲劳，下一日建议减量或恢复。':a.hard?'识别到吃力反馈，负荷进阶需谨慎。':a.known?'已记录；将参考结构化反馈和实际完成情况。':'填写训练感受，帮助系统调整后续计划。';return '<div class="coachbox"><h3>训练后状态</h3><div class="row">'+['fatigue','pain'].map(k=>'<div class="field"><label>'+(k==='fatigue'?'整体疲劳':'疼痛变化')+'</label><select data-feedback="'+i+':'+k+'">'+feedbackOptions[k].map(([v,t])=>'<option value="'+v+'" '+(f[k]===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>').join('')+'</div><p class="note" id="feedbackmsg'+i+'">'+esc(note)+'</p><button class="btn alt small" data-action="analyze" data-i="'+i+'">分析反馈并刷新建议</button></div>'}
-function recoveryGym(g,i,t='recover'){return {...g,t,name:t==='recover'?'轻量恢复（反馈调整）':'减量训练（反馈调整）',time:t==='recover'?'15–25分钟':'较短训练',ex:t==='recover'?['brace','dead','angel','chin','walk'].map(id=>exerciseDefault(id,'recover')):g.ex.map(x=>({...x,sets:Math.max(1,Math.min(2,x.sets))}))}}
-function adaptPlan(p){let weekRisk=recentRisk(data.current);let changed=false;let ds=p.days.map(d=>{if(!d.gym)return d;let date=dayAdd(data.current,d.i),r=recentRisk(date);if(date<currentDate()||startedDay(W(),d.i))return d;if(r.red){changed=true;return {...d,gym:{...d.gym,t:'recover',name:'暂停训练 · 先就医',time:'暂停',ex:[]}}}if(r.pain){changed=true;return {...d,gym:recoveryGym(d.gym,d.i)}}if(d.gym.edited)return d;if(r.high||(d.i<=2&&weekRisk.highDays>=2)){changed=true;return {...d,gym:recoveryGym(d.gym,d.i,r.high?'recover':'reduce')}}if(r.medium){changed=true;return {...d,gym:recoveryGym(d.gym,d.i,'reduce')}}return d});return {...p,days:ds,warn:[...p.warn,...(changed?['计划已参考历史反馈：近期疼痛、明显疲劳或恢复不足时优先暂停、恢复或减量。手动编辑仍保留；疼痛安全限制优先。']:[])]}}
+function recoveryGym(g,i,t='recover'){return {...g,t,name:t==='recover'?'轻量恢复（反馈调整）':g.name+' · 减量',time:t==='recover'?'15–25分钟':'较短训练',ex:t==='recover'?['brace','dead','angel','chin','walk'].map(id=>exerciseDefault(id,'recover')):g.ex.map(x=>({...x,sets:Math.max(1,Math.min(2,x.sets))}))}}
+function adaptPlan(p){
+ const weekRisk=recentRisk(data.current);
+ const ds=p.days.map(d=>{
+  const date=dayAdd(data.current,d.i);
+  if(date<currentDate())return d;
+  const r=recentRisk(date),flare=data.profile.pain==='flare';
+  const caution=r.red?'近期反馈提示危险症状，请停止训练并立即就医。'
+   :r.pain||flare?'近期疼痛加重或状态不明确，优先休息，避免诱发疼痛的运动。'
+   :r.high?'前一天明显疲劳，优先休息或轻量恢复。':'';
+  const reduce=r.medium?'前一天有些疲劳':d.i<=2&&weekRisk.highDays>=2?'上周多次明显疲劳':'';
+  if(caution){
+   if(!d.gym||startedDay(W(),d.i))return {...d,caution,dailyReason:caution+' '+d.dailyReason};
+   const gym=r.red?{...d.gym,t:'recover',name:'暂停训练 · 先就医',time:'暂停',ex:[]}:recoveryGym(d.gym,d.i);
+   return {...d,gym,caution,dailyReason:caution+(d.gym.edited?' 手动清单仍保留。':'')};
+  }
+  if(!reduce||!d.gym)return d;
+  if(d.gym.edited||startedDay(W(),d.i))return {...d,dailyReason:reduce+'，可自行减量。'+d.dailyReason};
+  return {...d,gym:recoveryGym(d.gym,d.i,'reduce'),dailyReason:reduce+'，每个动作最多 2 组。'+d.dailyReason};
+ });
+ return {...p,days:ds};
+}
 function coachSummary(){let today=currentDate(),weekEnd=dayAdd(data.current,6),start=today<data.current?data.current:today>weekEnd?weekEnd:today,rows=recordsBefore(dayAdd(start,1),7),next=dayAdd(start,1),r=recentRisk(next),nextWeek=dayAdd(data.current,7),wr=recentRisk(nextWeek),scheduled=data.weeks[nextWeek],schedule=scheduled?.schedule||W().schedule;
 let message=r.red?'反馈提示危险症状：停止训练并就医。':r.pain?'下一日优先恢复；避免诱发疼痛的力量或运动，确认症状后再恢复。':r.high?'下一日建议休息或轻量活动，避免高强度。':r.medium?'下一日可减量训练，保持2–3次余力。':'下一日按日程正常训练；若未记录状态，不自动增加负荷。';
 let weekMsg=wr.red?'先就医评估，不建议安排高强度训练。':wr.pain?'近期疼痛仍未确认恢复，下周先以轻量恢复为主。':wr.highDays>=2?'最近7天多次明显疲劳，下周前几天建议减量；保留至少一个休息日。':'可沿用或修改运动日程，自动分配力量、核心和恢复；重量由实际完成记录决定。';
 return '<p class="note">结合实际重量、次数、完成感受和训练反馈。文本只做关键词辅助识别，不是实时AI或医学诊断；请用结构化选项确认。</p><div class="coachbox"><h3>下一日建议 · '+esc(next)+'</h3><p>'+esc(message)+'</p><p class="note">近期有记录 '+rows.length+' 天；明显疲劳 '+r.highDays+' 天，需确认的疼痛信号 '+r.painDays+' 天。</p></div><div class="coachbox"><h3>下周建议 · '+nextWeek+'</h3><p>'+esc(weekMsg)+'</p><p class="note">'+(scheduled?'已保存的下周日程':'建议沿用当前周日程（可修改）')+'</p>'+schedule.map((a,i)=>'<div class="row between history-item"><span>'+days[i]+'</span><strong>'+a.map(k=>esc(labels[k])).join(' + ')+'</strong></div>').join('')+'<button class="btn" data-action="nextcoach">'+(scheduled?'打开下周计划并分析':'沿用日程并生成下周计划')+'</button></div>'}
 function openNextCoach(){let k=dayAdd(data.current,7);if(!data.weeks[k]){let schedule=W().schedule.map(a=>[...a]);if(!confirm('沿用当前周日程到下周？之后可自由编辑。'))return;ensure(k).schedule=schedule}data.current=k;W().generated=gen();save();switchTab('plan');toast('已生成下周计划，结合历史重量与反馈。')}
-function useWeights(b){let i=+b.dataset.i,id=b.dataset.ex,e=getPlan().days[i]?.gym?.ex.find(x=>x.id===id);if(!e)return;let rec=weightRec(i,e);rec.weights.forEach((v,j)=>{let k=logKey(i,id,j),l=W().logs[k];if(!l?.done){W().logs[k]={...(l||{done:false,reps:''}),weight:String(v)}}});save();renderPlan();toast('已填入未完成组的参考重量；可按器械档位修改。')}
+function useWeights(b){
+ const i=+b.dataset.i,id=b.dataset.ex,e=getPlan().days[i]?.gym?.ex.find(x=>x.id===id);
+ if(!e)return;
+ const rec=weightRec(i,e);
+ if(!rec.weights.length)return;
+ rememberDailyPlan(i);
+ rec.weights.forEach((v,j)=>{
+  const l=getLog(i,id,j);
+  if(!l.done&&!String(l.weight??'').trim())W().logs[logKey(i,id,j)]={...l,weight:String(v)};
+ });
+ save();renderPlan();toast('仅填入未完成组的空白重量，已有记录保留。');
+}
 function defaults(id){let keys=Object.keys(data.weeks).filter(k=>k<=data.current).sort().reverse();for(let k of keys){let ls=data.weeks[k].logs||{};let vals=Object.entries(ls).reverse().filter(([key,v])=>key.split(':')[1]===id&&v.done&&v.weight!=='').map(([key,v])=>v.weight);if(vals.length)return vals[0]}return E[id][8]||''}
 function logKey(i,id,j){return `${i}:${id}:${j}`}function getLog(i,id,j){return W().logs[logKey(i,id,j)]||{done:false,weight:'',reps:''}}function setLog(i,id,j,field,value){if((field==='done'&&value)||(field!=='done'&&String(value).trim()!==''))rememberDailyPlan(i);let key=logKey(i,id,j);W().logs[key]={...getLog(i,id,j),[field]:value};save();if(field==='done')renderPlan()}
 function fmt(s){return s.slice(5).replace('-','/')}
@@ -582,24 +817,27 @@ function renderPlan(){
   <div class="top">
    <div>
     <div class="plan-day-meta">${days[dayIndex]} · ${fmt(selectedPlanDate)}${selectedPlanDate===today?'<span class="tag">今天</span>':''}</div>
-    <h3 id="plan-day-title">${gym?esc(gym.name):day.activities.map(x=>labels[x]).join(' + ')}</h3>
+    <h3 id="plan-day-title" tabindex="-1">${gym?esc(gym.name):day.activities.map(x=>labels[x]).join(' + ')}</h3>
    </div>
    ${gym?`<span class="tag">${esc(gym.time)}</span>`:''}
   </div>
+  ${tomorrowButton(selectedPlanDate)}
   ${total?`<div class="plan-day-progress"><strong>当日完成 ${done}/${total} 组</strong><div class="progress" aria-hidden="true"><span style="width:${percentage}%"></span></div></div>`:''}
-  ${plan.warn.map(x=>`<div class="notice">${esc(x)}</div>`).join('')}
-  ${gym?.ex.length?'<p class="note">热身 5–8 分钟。力量动作预留 2–3 次余力，主动作休息 90–150 秒，辅助动作休息 60–90 秒。重量仅供参考。</p>':''}
-  ${day.activities.filter(k=>k!=='gym').map(k=>`<p class="note">${labels[k]}：${advice[k]}</p>`).join('')}
-  <div class="row" style="margin:10px 0"><button type="button" class="btn alt small" data-rehab-open="${selectedPlanDate}">肩胛骨康复打卡 · ${rehabCount(W(),dayIndex)} 项已完成</button></div>
   ${dailyCoachHTML(day,selectedPlanDate)}
+  ${plan.warn.map(x=>`<div class="notice">${esc(x)}</div>`).join('')}
+  ${gym?.ex.length&&!day.caution?'<p class="note">热身 5–8 分钟。力量动作预留 2–3 次余力，主动作休息 90–150 秒，辅助动作休息 60–90 秒。重量仅供参考。</p>':''}
+  ${day.activities.filter(k=>k!=='gym').map(k=>`<p class="note">${labels[k]}：${day.caution?'请优先遵循上方的恢复建议。':advice[k]}</p>`).join('')}
+  <div class="row" style="margin:10px 0"><button type="button" class="btn alt small" data-rehab-open="${selectedPlanDate}">肩胛骨康复打卡 · ${rehabCount(W(),dayIndex)} 项已完成</button></div>
   ${editorHTML(day)}
   ${gym?.ex.map(exercise=>exerciseHTML(day,exercise)).join('')||''}
   <div class="daynote">
    <label class="muted" for="note${dayIndex}">训练反馈 / 疼痛 / 疲劳</label>
    <textarea id="note${dayIndex}" data-note="${dayIndex}" placeholder="如最后一组略吃力、腰部1–3分、篮球表现…">${esc(W().notes[dayIndex]||'')}</textarea>
    ${feedbackHTML(dayIndex)}
+   ${tomorrowButton(selectedPlanDate)}
   </div>
  </article>
+ <dialog id="next-week-choice" class="week-choice" aria-labelledby="week-choice-title"></dialog>
  <div class="plan-export"><button class="btn alt small" data-action="exporttext">复制 / 导出本周记录</button></div>
  <details id="plan-coach" class="panel plan-more"${coachOpen?' open':''}><summary>训练教练 · 历史反馈与下周分析</summary>${coachSummary()}</details>
  <details id="plan-self-check" class="panel plan-more"${checkOpen?' open':''}><summary>运动后自查</summary><p>若疼痛比平时明显增加、动作变形或次日症状加重，下次减量或停止诱发动作。若反复持续或影响翻身，建议物理治疗师或运动医学医生评估。新发进行性腿无力、会阴麻木或大小便异常需立即就医。</p></details>`;
@@ -690,7 +928,7 @@ document.addEventListener('change',updateRehabField);document.addEventListener('
 function render(){ensure(data.current);if(tab==='week')weekView();if(tab==='plan')renderPlan();if(tab==='library')libraryView();if(tab==='rehab')rehabView();if(tab==='history')historyView();if(tab==='account')workoutAccountView()}
 function download(name,content,type){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportText(){let p=getPlan();let out=[`训练周 ${data.current} — ${dayAdd(data.current,6)}`];p.days.forEach(d=>{out.push(`${days[d.i]}：${d.activities.map(k=>labels[k]).join(' + ')} ${d.gym?.name||''}`);d.gym?.ex.forEach(e=>{let ls=Array.from({length:e.sets},(_,j)=>getLog(d.i,e.id,j));if(e.id==='postbike'){let v=ls[0];out.push('  训练后坐式单车 | '+(v.done?'完成':'未完成')+' '+(v.reps||'—')+' 分钟 / '+(v.weight||'—')+' kcal（估算）');return;}out.push(`  ${E[e.id][0]} ${e.sets}组×${e.reps} | `+ls.map((v,j)=>`第${j+1}组 ${v.done?'完成':'未完成'} ${v.weight||'—'} lb / ${v.reps||'未记实际次数'}`).join('；'))});let visible=new Set((d.gym?.ex||[]).flatMap(e=>Array.from({length:e.sets},(_,j)=>logKey(d.i,e.id,j))));Object.entries(W().logs).filter(([k,v])=>k.startsWith(d.i+':')&&!visible.has(k)&&v.done).forEach(([k,v])=>{let [,id,j]=k.split(':');if(E[id])out.push('  已移除 / 调整动作的历史记录：'+E[id][0]+' 第'+(+j+1)+'组 '+(v.weight||'—')+' lb / '+(v.reps||'未记实际次数'))});if(W().notes[d.i])out.push('  反馈：'+W().notes[d.i]);let f=dailyFeedback(W(),d.i);if(f.pain||f.fatigue)out.push('  状态：'+['pain','fatigue'].map(k=>feedbackOptions[k].find(x=>x[0]===f[k])?.[1]||'未填写').join(' / '));Object.entries(W().effort||{}).filter(([k])=>k.startsWith(d.i+':')).forEach(([k,v])=>{let id=k.split(':')[1];if(E[id]&&v)out.push('  '+E[id][0]+' 完成感受：'+(feedbackOptions.effort.find(x=>x[0]===v)?.[1]||''))})});out.push('肩胛骨康复记录：');for(let i=0;i<7;i++){const r=W().rehab?.[i];if(!r)continue;out.push(dayAdd(data.current,i)+' 阶段'+(r.phase===2?2:1)+' · 酸痛 '+(Number.isInteger(r.pain)?r.pain+'/10':'未填')+' · 已完成 '+REHAB_ITEMS.filter(x=>r.done?.[x[0]]===true).map(x=>x[2]).join('、'));if(r.note)out.push('  反馈：'+r.note)}download(`训练记录-${data.current}.txt`,out.join('\n'),'text/plain;charset=utf-8');if(navigator.clipboard?.writeText)navigator.clipboard.writeText(out.join('\n')).catch(()=>{});toast('训练记录已导出。')}
- document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.edit)return handleEdit(b);if(b.dataset.tab)return switchTab(b.dataset.tab);if(b.dataset.nextDate){goWeek(b.dataset.nextDate);selectedPlanDate=b.dataset.nextDate;return switchTab('plan')}if(b.dataset.planDay!==undefined)return selectPlanDay(b);if(b.dataset.day!==undefined)return toggleDay(+b.dataset.day,b.dataset.kind);if(b.dataset.openweek){goWeek(b.dataset.openweek);return switchTab('week')}switch(b.dataset.action){case'useweights':useWeights(b);break;case'refreshdaily':W().generated=null;save();renderPlan();toast('已按实际打卡刷新未开始的后续计划');break;case'analyze':save();renderPlan();toast('已分析反馈并刷新后续建议');break;case'nextcoach':openNextCoach();break;case'today':goWeek(currentDate());break;case'prev':goWeek(dayAdd(data.current,-7));break;case'next':goWeek(dayAdd(data.current,7));break;case'generate':regenerate();break;case'openplan':switchTab('plan');break;case'swap':W().schedule=W().schedule.map(a=>[...new Set(a.map(x=>x==='golf'?'swim':x))]);W().generated=null;save();render();toast('本周高尔夫已替换为游泳');break;case'copyweek':{let p=data.weeks[dayAdd(data.current,-7)];if(!p){toast('尚无上周日程');break}if(confirm('沿用上周日程？当前训练记录会保留。')){W().schedule=p.schedule.map(a=>[...a]);W().generated=null;save();render()}}break;case'exporttext':exportText();break;case'backup':download('fitness-backup-'+data.current+'.json',JSON.stringify(data,null,2),'application/json');break;case'import':$('#importfile').click();break;}});
+ document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.edit)return handleEdit(b);if(b.dataset.tab)return switchTab(b.dataset.tab);if(b.dataset.planDay!==undefined)return selectPlanDay(b);if(b.dataset.day!==undefined)return toggleDay(+b.dataset.day,b.dataset.kind);if(b.dataset.openweek){goWeek(b.dataset.openweek);return switchTab('week')}switch(b.dataset.action){case'useweights':useWeights(b);break;case'generatetomorrow':generateTomorrow(b.dataset.weekChoice);break;case'adddailygym':addDailyGym();break;case'analyze':save();renderPlan();toast('已分析反馈并刷新后续建议');break;case'nextcoach':openNextCoach();break;case'today':goWeek(currentDate());break;case'prev':goWeek(dayAdd(data.current,-7));break;case'next':goWeek(dayAdd(data.current,7));break;case'generate':regenerate();break;case'openplan':switchTab('plan');break;case'swap':W().schedule=W().schedule.map(a=>[...new Set(a.map(x=>x==='golf'?'swim':x))]);W().generated=null;save();render();toast('本周高尔夫已替换为游泳');break;case'copyweek':{let p=data.weeks[dayAdd(data.current,-7)];if(!p){toast('尚无上周日程');break}if(confirm('沿用上周日程？当前训练记录会保留。')){W().schedule=p.schedule.map(a=>[...a]);W().generated=null;save();render()}}break;case'exporttext':exportText();break;case'backup':download('fitness-backup-'+data.current+'.json',JSON.stringify(data,null,2),'application/json');break;case'import':$('#importfile').click();break;}});
  document.addEventListener('change',async e=>{let x=e.target;if(x.dataset.pickerFilter==='gear')return updateExercisePicker(x);if(x.dataset.effort){let w=W();(w.effort||(w.effort={}))[x.dataset.effort]=x.value;save();renderPlan();return}if(x.dataset.feedback){let [i,k]=x.dataset.feedback.split(':');let w=W(),f=w.feedback||(w.feedback={});(f[i]||(f[i]={}))[k]=x.value;save();renderPlan();return}if(x.dataset.editfield){if(x.dataset.editfield!=='reps')editField(x);return}if(x.id==='weekdate'&&x.value)return goWeek(x.value);if(['weight','pain','equipment','sets'].includes(x.id)){if(x.id==='weight'&&(+x.value<60||+x.value>500))return;data.profile[x.id]=['sets','weight'].includes(x.id)?+x.value:x.value;W().generated=null;save();render();return}if(x.dataset.log){let [i,id,j,f]=x.dataset.log.split(':');return setLog(+i,id,+j,f,f==='done'?x.checked:x.value)}if(x.id==='catlib'){libCat=x.value;libraryResults()}if(x.id==='gearlib'){libGear=x.value;libraryResults()}if(x.id==='importfile'&&x.files[0]){try{let accountAtImport=syncAccount,d=JSON.parse(await x.files[0].text());if(accountAtImport!==syncAccount)return;if(!d.weeks||!d.profile||!/^\d{4}-\d{2}-\d{2}$/.test(d.current)||Object.values(d.weeks).some(w=>!Array.isArray(w.schedule)||w.schedule.length!==7||w.schedule.some(a=>!Array.isArray(a)||a.some(k=>!labels[k]))||!w.logs||!w.notes))throw Error();if(syncAccount){if(confirm('将备份合并到当前账号？')){mergeWorkoutBackup(d);toast('备份已合并，正在同步');}return;}if(confirm('确定替换当前记录？')){data=restoreWorkoutData(d);Object.values(data.weeks).forEach(w=>w.generated=null);save();switchTab('week');toast('备份已导入')}}catch(err){toast('备份格式不正确，未导入。')}}});
  document.addEventListener('input',e=>{let x=e.target;if(x.dataset.pickerFilter==='query')return updateExercisePicker(x);if(x.dataset.editfield==='reps')return editField(x);if(x.id==='searchlib'){libSearch=x.value;libraryResults()}if(x.dataset.note!==undefined){W().notes[x.dataset.note]=x.value;save()}if(x.dataset.log&&x.type!=='checkbox'){let [i,id,j,f]=x.dataset.log.split(':');setLog(+i,id,+j,f,x.value)}});
 function repairChatDate(w,i,source,rows){let moved=0,kept=0;for(let [id,j,weight,reps,done] of rows){let src=logKey(source,id,+j-1),dst=logKey(i,id,+j-1),v=w.logs[src],old=w.logs[dst]||{};let matches=v&&String(v.weight??'')===weight&&(!reps||!v.reps||String(v.reps)===reps)&&!!v.done===(done==='1');if(matches){let conflict=(old.weight!==undefined&&old.weight!==''&&String(old.weight)!==weight)||(old.reps&&v.reps&&String(old.reps)!==String(v.reps));if(conflict){kept++;continue}w.logs[dst]={...v,...old,weight:old.weight||v.weight||weight,reps:old.reps||v.reps||reps,done:!!old.done||!!v.done};delete w.logs[src];moved++}else if(v&&(v.done||v.weight||v.reps)){kept++}}if(w.effort?.[source+':shoulder']==='hard'&&!w.logs[logKey(source,'shoulder',0)]?.done&&!w.logs[logKey(source,'shoulder',1)]?.done&&!w.logs[logKey(source,'shoulder',2)]?.done){w.effort[i+':shoulder']=w.effort[i+':shoulder']||'hard';delete w.effort[source+':shoulder']}return {moved,kept}}
@@ -740,7 +978,7 @@ function isWorkoutObject(value) {
 }
 function hasWorkoutData(week) {
  return week.schedule?.some(day=>day.some(activity=>activity!=='rest'))
-  || ['logs','notes','edits','effort','feedback','rehab','dailyPlans'].some(field=>Object.keys(week[field]||{}).length);
+  || ['logs','notes','edits','effort','feedback','rehab','dailyPlans','actualPlans'].some(field=>Object.keys(week[field]||{}).length);
 }
 function workoutSnapshot(source) {
  const weeks=Object.fromEntries(Object.entries(source.weeks).map(([date,week])=>{
@@ -1010,6 +1248,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCal
   loginMessage='正在完成 Google 登录…';
  }
  if(hasLoginError||loginCallbackPending||initialSearchParams.get('view')==='account')switchTab('account');
+ else if(initialSearchParams.get('view')==='plan')switchTab('plan');
 }
 document.addEventListener('DOMContentLoaded',startWorkoutCloud);
 </script></body></html>
