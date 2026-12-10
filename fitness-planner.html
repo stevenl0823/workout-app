@@ -658,6 +658,11 @@ function historyFor(id,date){
  }
  return null;
 }
+// Use the available 10 + 15n lb settings without rounding above the safe target.
+function recommendedWeightStep(target){
+ if(!Number.isFinite(target)||target<10)return null;
+ return 10+15*Math.floor((target-10)/15);
+}
 function weightRec(i,e,h=historyFor(e.id,dayAdd(data.current,i))){
  const date=dayAdd(data.current,i),risk=recentRisk(date);
  const skip=reason=>({weights:[],date:h?.date,reason});
@@ -687,19 +692,21 @@ function weightRec(i,e,h=historyFor(e.id,dayAdd(data.current,i))){
  const lightest=Math.min(...known.map(x=>x.weight)),weights=[],reps=[];
  for(let j=0;j<e.sets;j++){
   const prior=known.find(x=>x.j===j),base=prior?.weight??lightest;
-  weights.push(action==='down'?Math.floor(base*.9*10)/10:
-   action==='up'?Math.round((base+Math.min(10,base*.05))*10)/10:base);
+  const safeTarget=action==='down'?base*.9:action==='up'?base+Math.min(10,base*.05):base;
+  weights.push(recommendedWeightStep(safeTarget));
   if(target)reps.push(action!=='hold'||cautious?target.min:
    Math.max(target.min,Math.min(target.max,prior?.reps??target.min)));
  }
- let reason=action==='up'?'上次各组达到目标上限，余力充足且无疼痛。可加约 5%，器械最小档超过建议时沿用原重量。':
-  action==='down'?'上次未达最低次数、接近力竭或有明显疲劳，参考重量下调约 10%。':
-  cautious?'近期训练或反馈提示需留出恢复时间，暂不加重。':'沿用上次重量。仅在全部达标、余力充足且无疼痛时建议加重。';
+ let reason=action==='up'?'上次各组达到目标上限，余力充足且无疼痛。先计算最多约 5% 的增量；不强行跳到更重一档。':
+  action==='down'?'上次未达最低次数、接近力竭或有明显疲劳，先计算约 10% 的减量，再匹配不超过该目标的档位。':
+  cautious?'近期训练或反馈提示需留出恢复时间，暂不加重。':'以上次重量为参考。仅在全部达标、余力充足且无疼痛时建议加重。';
+ reason+=' 自动推荐仅使用 10、25、40、55、70… lb 档位，向下匹配以避免超出参考负荷；可手动填写其他重量。';
+ if(weights.some(w=>w===null))reason+=' 部分组的参考负荷低于最低 10 lb 档，留空并手动选择更轻重量或无负重；不强制加到 10 lb。';
  if(!comparable)reason+=' 次数或时间单位无法比较，沿用本次目标。';
  else if(!complete)reason+=' 上次记录不完整。';
  if(weights.some((_,j)=>!known.some(x=>x.j===j)))reason+=' 缺少重量的组以上次最轻的一组为准。';
  if(target)reason+=action!=='hold'||cautious?' 次数取目标下限。':' 在本次目标范围内参考上次次数，缺少记录时取下限。';
- return {weights,reps,reason,date:h.date,action};
+ return {weights:weights.some(w=>w!==null)?weights:[],reps,reason,date:h.date,action};
 }
 function recommendationHTML(d,e){
  const h=historyFor(e.id,dayAdd(data.current,d.i)),load=exerciseInfo[e.id].load;
@@ -715,7 +722,7 @@ function recommendationHTML(d,e){
  const history=h?'<p class="note" style="overflow-wrap:anywhere">上次完成 · '+esc(h.date)+' · '+esc(actual)+'</p>':'';
  if(!weighted.has(e.id))return history+(h&&load==='assist'?'<p class="note">这里记录的是辅助重量，不自动调整。</p>':'');
  const rec=weightRec(d.i,e,h),unit=targetReps(e.reps)?.unit,eff=exerciseFeedback(W(),d.i,e.id);
- const grid=rec.weights.map((w,j)=>'<div><small>第'+(j+1)+'组</small><strong>'+w+' lb'+(unit?' × '+rec.reps[j]+unit:'')+'</strong></div>').join('');
+ const grid=rec.weights.map((w,j)=>'<div><small>第'+(j+1)+'组</small><strong>'+(w===null?'手动选择':w+' lb')+(unit?' × '+rec.reps[j]+unit:'')+'</strong></div>').join('');
  return '<div class="coachbox" data-weight-rec><h3>逐组参考 · '+label+'</h3>'+history+
   (grid?'<div class="recgrid" style="grid-template-columns:repeat(auto-fit,minmax(126px,1fr))">'+grid+'</div>':'')+
   '<p class="note">'+esc(rec.reason)+'</p>'+
@@ -758,7 +765,7 @@ function useWeights(b){
  rememberDailyPlan(i);
  rec.weights.forEach((v,j)=>{
   const l=getLog(i,id,j);
-  if(!l.done&&!String(l.weight??'').trim())W().logs[logKey(i,id,j)]={...l,weight:String(v)};
+  if(v!==null&&!l.done&&!String(l.weight??'').trim())W().logs[logKey(i,id,j)]={...l,weight:String(v)};
  });
  save();renderPlan();toast('仅填入未完成组的空白重量，已有记录保留。');
 }
