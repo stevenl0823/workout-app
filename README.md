@@ -6,7 +6,7 @@ Two browser-based workout planners explore how training history and daily feedba
 
 ## FitAdapt
 
-Start with the daily check-in and adjust energy, soreness, sleep quality, stress and readiness. The planner explains its recommendation using those ratings and recent sessions. Log a workout, then open **History** to compare completion rates, sets by muscle group, and energy and soreness over time.
+Start with the daily check-in and adjust energy, soreness, sleep quality, stress and readiness. The planner explains its recommendation using those ratings and recent sessions. Log a workout, then open **Progress** to compare completion rates, sets by muscle group, and energy and soreness over time.
 
 [The English app](index.html) runs in the browser and stores its history locally. Clearing site data removes those records.
 
